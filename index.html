@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScreenCast Podcast Generator</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎙️</text></svg>">
+    <!-- Inject Service Worker to configure COOP/COEP headers locally -->
+    <script src="coi-serviceworker.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Header Navigation -->
+    <header>
+        <div class="nav-container">
+            <a href="#" class="logo">
+                <span class="logo-icon">S</span>
+                <span class="logo-text">ScreenCast Podcast</span>
+            </a>
+            <div id="api-status-badge" class="api-badge unconfigured" onclick="openKeyModal()">
+                <span class="status-dot">●</span> <span id="api-status-text">Set OpenRouter Key</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main>
+        <!-- Hero Section -->
+        <section class="hero">
+            <h1>Screencast to <span class="handwritten">podcast walkthrough!</span></h1>
+            <p class="subtitle">Upload a silent screencast and a README to generate a high-fidelity conversational walkthrough podcast automatically.</p>
+        </section>
+
+        <!-- Steps Navigation -->
+        <nav class="steps-nav">
+            <button id="tab-step-1" class="step-tab active" onclick="navigateToStep(1)">
+                <span class="step-number">1</span> Upload Files
+            </button>
+            <button id="tab-step-2" class="step-tab" onclick="navigateToStep(2)" disabled>
+                <span class="step-number">2</span> Video Transcript
+            </button>
+            <button id="tab-step-3" class="step-tab" onclick="navigateToStep(3)" disabled>
+                <span class="step-number">3</span> Podcast Script
+            </button>
+            <button id="tab-step-4" class="step-tab" onclick="navigateToStep(4)" disabled>
+                <span class="step-number">4</span> Voice & Audio
+            </button>
+            <button id="tab-step-5" class="step-tab" onclick="navigateToStep(5)" disabled>
+                <span class="step-number">5</span> Merge & Save
+            </button>
+        </nav>
+
+        <!-- Step 1: Upload Zone -->
+        <div id="step-card-1" class="wizard-card active">
+            <h2>ScreenCast Podcast Generator</h2>
+            
+            <!-- App Description and Flow details -->
+            <div class="how-it-works-box" style="margin-bottom: 2.5rem; border-bottom: 2px dashed var(--color-border); padding-bottom: 2.5rem; margin-top: 1.5rem;">
+                <h3 style="font-family: var(--font-display); color: var(--color-navy); margin-bottom: 1rem; font-size: 1.25rem;">
+                    🤔 How it works
+                </h3>
+                <p style="font-size: 0.95rem; color: var(--color-muted); line-height: 1.6; margin-bottom: 1.5rem;">
+                    ScreenCast Podcast Generator turns static, silent screen recordings into highly engaging, conversational walkthrough videos. 
+                    Instead of recording manual voice narrations, our AI creates a discussion between two hosts, Mark (highly technical) and Sarah (UX-focused), describing the on-screen actions and project features in perfect sync.
+                </p>
+                <div class="steps-flow-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem;">
+                    <div style="background: var(--color-bg); padding: 1.25rem; border-radius: 16px; border: 1px solid var(--color-border); position: relative;">
+                        <span class="handwritten" style="position: absolute; top: -10px; right: 10px; font-size: 1.5rem; transform: rotate(-5deg); color: var(--color-blue);">01</span>
+                        <h4 style="font-family: var(--font-display); margin-bottom: 0.5rem; font-size: 1.05rem;">Asset Ingest</h4>
+                        <p style="font-size: 0.85rem; color: var(--color-muted); line-height: 1.4;">Upload your silent video and project README.md text.</p>
+                    </div>
+                    <div style="background: var(--color-bg); padding: 1.25rem; border-radius: 16px; border: 1px solid var(--color-border); position: relative;">
+                        <span class="handwritten" style="position: absolute; top: -10px; right: 10px; font-size: 1.5rem; transform: rotate(8deg); color: var(--color-blue);">02</span>
+                        <h4 style="font-family: var(--font-display); margin-bottom: 0.5rem; font-size: 1.05rem;">UI Analysis</h4>
+                        <p style="font-size: 0.85rem; color: var(--color-muted); line-height: 1.4;">AI watches extracted video frames to compile UI action logs.</p>
+                    </div>
+                    <div style="background: var(--color-bg); padding: 1.25rem; border-radius: 16px; border: 1px solid var(--color-border); position: relative;">
+                        <span class="handwritten" style="position: absolute; top: -10px; right: 10px; font-size: 1.5rem; transform: rotate(-8deg); color: var(--color-blue);">03</span>
+                        <h4 style="font-family: var(--font-display); margin-bottom: 0.5rem; font-size: 1.05rem;">Script & QA</h4>
+                        <p style="font-size: 0.85rem; color: var(--color-muted); line-height: 1.4;">Drafts timestamp-free dialogue script and audits the quality.</p>
+                    </div>
+                    <div style="background: var(--color-bg); padding: 1.25rem; border-radius: 16px; border: 1px solid var(--color-border); position: relative;">
+                        <span class="handwritten" style="position: absolute; top: -10px; right: 10px; font-size: 1.5rem; transform: rotate(5deg); color: var(--color-blue);">04</span>
+                        <h4 style="font-family: var(--font-display); margin-bottom: 0.5rem; font-size: 1.05rem;">Sync Record</h4>
+                        <p style="font-size: 0.85rem; color: var(--color-muted); line-height: 1.4;">Pick voices, play in sync, and capture the final video!</p>
+                    </div>
+                </div>
+            </div>
+
+            <h2>Upload Walkthrough Assets</h2>
+            <div class="note-bubble" style="margin-bottom: 2rem;">
+                <p class="note-bubble-text">💡 Tip: For best results, keep the video under 3 minutes (100MB max) and make sure your README lists the main features clearly!</p>
+            </div>
+
+            <div class="form-group">
+                <label>1. Screen Capture Video File (.mp4, .webm)</label>
+                <div class="upload-dropzone" id="video-dropzone" onclick="document.getElementById('video-input').click()">
+                    <span class="upload-icon">📹</span>
+                    <span class="upload-text">Drag and drop your video file here, or click to browse</span>
+                    <input type="file" id="video-input" accept="video/mp4, video/webm" style="display: none;" onchange="handleFileSelect(this, 'video')">
+                </div>
+                <div id="video-file-list" class="file-list"></div>
+            </div>
+
+            <div class="form-group">
+                <label>2. Project README.md File (.md or .txt)</label>
+                <div class="upload-dropzone" id="readme-dropzone" onclick="document.getElementById('readme-input').click()">
+                    <span class="upload-icon">📄</span>
+                    <span class="upload-text">Drag and drop your README file here, or click to browse</span>
+                    <input type="file" id="readme-input" accept=".md, .txt" style="display: none;" onchange="handleFileSelect(this, 'readme')">
+                </div>
+                <div id="readme-file-list" class="file-list"></div>
+            </div>
+
+            <div class="form-group">
+                <label>3. (Optional) Existing Podcast Audio File (.wav)</label>
+                <div class="upload-dropzone" id="audio-dropzone" onclick="document.getElementById('audio-input').click()">
+                    <span class="upload-icon">🔊</span>
+                    <span class="upload-text">Drag and drop a previously generated podcast audio file here to skip steps, or click to browse</span>
+                    <input type="file" id="audio-input" accept="audio/wav" style="display: none;" onchange="handleFileSelect(this, 'audio')">
+                </div>
+                <div id="audio-file-list" class="file-list"></div>
+            </div>
+
+            <div class="button-group" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                <button class="btn btn-secondary" id="btn-skip-to-merge" onclick="skipToMergeStep()" style="display: none;">
+                    ⏩ Skip to Merge & Save
+                </button>
+                <button class="btn btn-primary" id="btn-to-step-2" onclick="analyzeVideo()" disabled>
+                    Analyze Video Screen ➜
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 2: Video Transcript Verify & Edit -->
+        <div id="step-card-2" class="wizard-card">
+            <div class="loading-overlay" id="loading-step-2">
+                <div class="spinner"></div>
+                <span class="loading-title">Analyzing Screencast Frames...</span>
+                <div class="loading-progress-container">
+                    <div class="loading-progress-bar" id="progress-bar-step-2"></div>
+                </div>
+                <span class="progress-text" id="progress-text-step-2">Extracting key frames from video...</span>
+            </div>
+
+            <h2>Verify Video Actions Transcript</h2>
+            <div class="note-bubble">
+                <p class="note-bubble-text">💡 Tip: Make sure the action logs align with the timestamps. Feel free to edit the actions or add missing clicks!</p>
+            </div>
+
+            <div class="transcript-table-container">
+                <table class="transcript-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 15%;">Timestamp</th>
+                            <th style="width: 35%;">Visual Action on Screen</th>
+                            <th style="width: 25%;">User Clicks / Typing</th>
+                            <th style="width: 25%;">Application Response</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transcript-table-body">
+                        <!-- Populated dynamically via JS -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="button-group">
+                <button class="btn btn-secondary" onclick="prevStep()">Back</button>
+                <div class="button-group-right">
+                    <button class="btn btn-ghost" onclick="analyzeVideo(true)">Regenerate Transcript</button>
+                    <button class="btn btn-primary" onclick="generatePodcastScript()">Generate Script ➜</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 3: Podcast Script Verify & Edit -->
+        <div id="step-card-3" class="wizard-card">
+            <div class="loading-overlay" id="loading-step-3">
+                <div class="spinner"></div>
+                <span class="loading-title">Drafting Podcast Script...</span>
+                <span class="progress-text">Synthesizing screen actions and README details into dialogue...</span>
+            </div>
+
+            <h2>Podcast Conversation Script</h2>
+            <div class="note-bubble">
+                <p class="note-bubble-text">💡 Tip: Two hosts discuss your app walkthrough! You can edit any speaker's speech bubble to customize their banter or explanation.</p>
+            </div>
+
+            <div class="script-container" id="script-lines-container">
+                <!-- Dialogue turns populated dynamically -->
+            </div>
+
+            <!-- Script QA Check Card -->
+            <div id="qa-report-section" style="display: none; background: #FAF9F6; border: 1px solid var(--color-border); border-radius: 16px; padding: 1.5rem; margin-top: 2rem; box-shadow: 0 4px 12px rgba(0,0,0,0.02);">
+                <h3 style="font-family: var(--font-display); color: var(--color-navy); margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem;">
+                    🛡️ AI Podcast QA Validation Check
+                </h3>
+                
+                <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1rem;">
+                    <div style="background: var(--color-sky-soft); padding: 0.75rem 1.25rem; border-radius: 12px; min-width: 120px; text-align: center;">
+                        <div style="font-size: 0.75rem; font-weight: 600; color: var(--color-muted); text-transform: uppercase;">Video Accuracy</div>
+                        <div style="font-size: 1.8rem; font-weight: 700; color: var(--color-navy);" id="qa-accuracy-score">--/100</div>
+                    </div>
+                    <div style="background: var(--color-sky-soft); padding: 0.75rem 1.25rem; border-radius: 12px; min-width: 120px; text-align: center;">
+                        <div style="font-size: 0.75rem; font-weight: 600; color: var(--color-muted); text-transform: uppercase;">README Alignment</div>
+                        <div style="font-size: 1.8rem; font-weight: 700; color: var(--color-navy);" id="qa-readme-score">--/100</div>
+                    </div>
+                    <div style="background: var(--color-sky-soft); padding: 0.75rem 1.25rem; border-radius: 12px; min-width: 120px; text-align: center;">
+                        <div style="font-size: 0.75rem; font-weight: 600; color: var(--color-muted); text-transform: uppercase;">Banter & Wit</div>
+                        <div style="font-size: 1.8rem; font-weight: 700; color: var(--color-navy);" id="qa-banter-score">--/100</div>
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 1.25rem;">
+                    <label style="font-size: 0.9rem; font-weight: 600; color: var(--color-navy);">QA Validation Checklist</label>
+                    <ul style="list-style: none; margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem;">
+                        <li id="chk-video-accuracy" style="display: flex; align-items: center; gap: 0.5rem;">❓ Discusses video actions sequentially</li>
+                        <li id="chk-readme-alignment" style="display: flex; align-items: center; gap: 0.5rem;">❓ Explains details from README</li>
+                        <li id="chk-natural-banter" style="display: flex; align-items: center; gap: 0.5rem;">❓ Natural engaging dialogue</li>
+                        <li id="chk-no-timestamps" style="display: flex; align-items: center; gap: 0.5rem;">❓ Free of explicit timestamp references</li>
+                    </ul>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label style="font-size: 0.9rem; font-weight: 600; color: var(--color-navy);">QA Feedback & Recommendations</label>
+                    <p id="qa-feedback-text" style="font-size: 0.9rem; color: var(--color-ink); background: #FFFEEB; border: 1px solid #EFE0AA; padding: 0.75rem 1rem; border-radius: 8px;">No feedback available yet.</p>
+                </div>
+
+                <button class="btn btn-secondary" onclick="refineScriptWithFeedback()" id="btn-refine-script">
+                    ✨ Auto-Refine Script using QA Feedback
+                </button>
+            </div>
+
+            <div class="button-group">
+                <button class="btn btn-secondary" onclick="prevStep()">Back</button>
+                <div class="button-group-right">
+                    <button class="btn btn-ghost" onclick="generatePodcastScript(true)">Regenerate Script</button>
+                    <button class="btn btn-primary" onclick="goToVoiceSetup()">Proceed to Voice Settings ➜</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 4: Voice Configuration & Audio Generation -->
+        <div id="step-card-4" class="wizard-card">
+            <div class="loading-overlay" id="loading-step-4">
+                <div class="spinner"></div>
+                <span class="loading-title">Generating Podcast Audio...</span>
+                <div class="loading-progress-container">
+                    <div class="loading-progress-bar" id="progress-bar-step-4"></div>
+                </div>
+                <span class="progress-text" id="progress-text-step-4">Processing speaker chunks 0/0...</span>
+            </div>
+
+            <h2>Configure Hosts & Synthesize Podcast</h2>
+            <div class="note-bubble">
+                <p class="note-bubble-text">💡 Tip: Test the voice samples to find the perfect dynamic duo for your podcast hosts!</p>
+            </div>
+
+            <div class="voice-grid">
+                <!-- Host A Settings -->
+                <div class="voice-card">
+                    <div class="voice-card-header">
+                        <div class="voice-gender-icon">👨</div>
+                        <div>
+                            <div class="voice-card-title">Host A (Male Speaker)</div>
+                            <span class="help-text">Assigned to Mark</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="host-a-voice-select">Choose Voice</label>
+                        <select id="host-a-voice-select">
+                            <option value="Puck" selected>Puck (Gemini Default Male)</option>
+                            <option value="Charon">Charon (Deep Male)</option>
+                            <option value="Fenrir">Fenrir (Alternative Male)</option>
+                            <option value="Algenib">Algenib (Warm grandpa narrator)</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-secondary" onclick="testVoice('host-a')">🔊 Test Host A Voice</button>
+                </div>
+
+                <!-- Host B Settings -->
+                <div class="voice-card">
+                    <div class="voice-card-header">
+                        <div class="voice-gender-icon">👩</div>
+                        <div>
+                            <div class="voice-card-title">Host B (Female Speaker)</div>
+                            <span class="help-text">Assigned to Sarah</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="host-b-voice-select">Choose Voice</label>
+                        <select id="host-b-voice-select">
+                            <option value="Kore" selected>Kore (Gemini Default Female)</option>
+                            <option value="Aoede">Aoede (Clear Female)</option>
+                            <option value="Leda">Leda (Youthful Female)</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-secondary" onclick="testVoice('host-b')">🔊 Test Host B Voice</button>
+                </div>
+            </div>
+
+            <div class="form-group" style="text-align: center; margin-top: 2rem;">
+                <button class="btn btn-primary" style="font-size: 1.1rem; padding: 1rem 2.5rem;" onclick="generatePodcastAudio()">
+                    🎙️ Synthesize Combined Podcast Audio
+                </button>
+            </div>
+
+            <div id="podcast-audio-preview-section" class="audio-player-container" style="display: none; margin-top: 1.5rem;">
+                <label style="margin-bottom: 0.25rem;">Concatenated Podcast Audio Preview</label>
+                <audio id="podcast-audio-player" controls></audio>
+            </div>
+
+            <div class="button-group">
+                <button class="btn btn-secondary" onclick="prevStep()">Back</button>
+                <button class="btn btn-primary" id="btn-to-step-5" onclick="goToMergeStep()" disabled>Merge Tracks ➜</button>
+            </div>
+        </div>
+
+        <!-- Step 5: Merge Audio and Video -->
+        <div id="step-card-5" class="wizard-card">
+            <h2>Synchronize & Capture Video</h2>
+            <div class="note-bubble">
+                <p class="note-bubble-text">💡 Tip: Play the preview below to listen to the video with the podcast track in sync. Click "Record Walkthrough" to capture the output directly in your browser without any external tools!</p>
+            </div>
+
+            <!-- Synchronized Preview Player -->
+            <div class="video-preview-wrapper" style="margin-bottom: 1rem; border-radius: 16px; overflow: hidden; background: #000; aspect-ratio: 16/9;">
+                <video id="sync-video-player" style="width: 100%; height: 100%; object-fit: contain;"></video>
+            </div>
+            
+            <!-- Hidden Sync Audio Element -->
+            <audio id="sync-audio-player" style="display: none;"></audio>
+
+            <!-- Recording Control Toolbar -->
+            <div style="display: flex; gap: 1rem; justify-content: center; align-items: center; margin-bottom: 2rem; flex-wrap: wrap;">
+                <button id="btn-record-walkthrough" class="btn btn-primary" onclick="startWalkthroughRecording()">
+                    ⏺️ Record & Play Walkthrough
+                </button>
+                <button id="btn-stop-recording" class="btn btn-danger" onclick="stopWalkthroughRecording()" style="display: none;">
+                    ⏹️ Stop & Save Recording
+                </button>
+                <div id="recording-status-text" class="handwritten" style="font-size: 1.4rem; display: none; color: #D32F2F;">
+                    Recording active...
+                </div>
+            </div>
+
+            <!-- Recorded Export Zone -->
+            <div id="recorded-output-container" style="display: none; border-top: 2px dashed var(--color-border); padding-top: 2rem; margin-top: 1.5rem;">
+                <h3 style="font-family: var(--font-display); color: var(--color-navy); margin-bottom: 1rem; font-size: 1.25rem;">
+                    🎉 Captured Walkthrough Video
+                </h3>
+                <div class="video-preview-wrapper" style="margin-bottom: 1rem; border-radius: 16px; overflow: hidden; background: #000; aspect-ratio: 16/9;">
+                    <video id="recorded-video-player" style="width: 100%; height: 100%; object-fit: contain;" controls></video>
+                </div>
+                <div style="text-align: center; margin-bottom: 1rem;">
+                    <a id="btn-download-recorded-video" class="btn btn-primary" style="font-size: 1.1rem;" href="#" download="screencast_podcast_walkthrough.webm">
+                        💾 Download Walkthrough Video
+                    </a>
+                </div>
+            </div>
+
+            <!-- Fallback downloads panel -->
+            <div id="ffmpeg-fallback-panel" style="background: #FFFEEB; border: 1px solid #EFE0AA; padding: 1.5rem; border-radius: 16px; margin-top: 1.5rem;">
+                <h3 style="color: #7D6B2D; font-family: var(--font-display); margin-bottom: 0.5rem; font-size: 1.1rem;">Asset Download (Backup)</h3>
+                <p style="font-size: 0.9rem; color: #5F5E5A; margin-bottom: 1rem;">
+                    You can download the raw audio WAV file directly if you prefer:
+                </p>
+                <div style="display: flex; gap: 1rem; margin-bottom: 1rem;">
+                    <a id="btn-download-audio-fallback" class="btn btn-secondary" href="#" download="podcast_audio.wav">
+                        🔊 Download Podcast Audio (.wav)
+                    </a>
+                </div>
+            </div>
+
+            <div class="button-group">
+                <button class="btn btn-secondary" onclick="prevStep()">Back</button>
+                <button class="btn btn-ghost" onclick="restartWorkflow()">🔄 Restart Workflow</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Key Validation Modal -->
+    <div id="key-modal" class="modal-overlay">
+        <div class="modal-card">
+            <h2 style="margin-bottom: 1rem;">Configure OpenRouter Key</h2>
+            <p style="color: var(--color-muted); font-size: 0.9rem; margin-bottom: 1.5rem;">
+                We require a BYOK (Bring Your Own Key) OpenRouter API Key. It is stored securely in your browser's IndexedDB and will never leave your client.
+            </p>
+            <div class="form-group">
+                <label for="api-key-input">OpenRouter API Key</label>
+                <input type="password" id="api-key-input" placeholder="sk-or-v1-...">
+                <p id="key-error-msg" style="color: #D32F2F; font-size: 0.85rem; margin-top: 0.5rem; display: none;"></p>
+            </div>
+            <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
+                <button class="btn btn-ghost" onclick="closeKeyModal()">Cancel</button>
+                <button class="btn btn-primary" id="btn-save-key" onclick="saveAndVerifyKey()">Validate & Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer>
+        <p>&copy; 2026 ScreenCast Podcast Generator. Hand-crafted with ☕ and Bricolage Grotesque.</p>
+    </footer>
+
+    <!-- WebAssembly FFmpeg script loading -->
+    <script type="text/javascript">
+        // Inject fallback detection for service worker
+        if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+            console.warn("No active service worker control yet. Page was reloaded, or starting first time.");
+        }
+    </script>
+    <script src="app.js?v=3" type="module"></script>
+</body>
+</html>
