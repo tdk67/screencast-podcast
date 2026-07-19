@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ScreenCast Podcast Generator</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎙️</text></svg>">
-    <!-- Inject Service Worker to configure COOP/COEP headers locally -->
-    <script src="coi-serviceworker.js"></script>
+    <!-- style sheet -->
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -406,11 +405,18 @@
 
     <!-- WebAssembly FFmpeg script loading -->
     <script type="text/javascript">
-        // Inject fallback detection for service worker
-        if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
-            console.warn("No active service worker control yet. Page was reloaded, or starting first time.");
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(registrations => {
+                if (registrations.length > 0) {
+                    for (let registration of registrations) {
+                        registration.unregister();
+                        console.log("Automatically unregistered active Service Worker:", registration);
+                    }
+                    window.location.reload(true);
+                }
+            });
         }
     </script>
-    <script src="app.js?v=3" type="module"></script>
+    <script src="app.js?v=11" type="module"></script>
 </body>
 </html>

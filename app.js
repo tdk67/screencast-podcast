@@ -1,7 +1,4 @@
-import { FFmpeg } from 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.7/dist/esm/index.js';
-import { fetchFile } from 'https://unpkg.com/@ffmpeg/util@0.12.1/dist/esm/index.js';
-
-// IndexedDB Helper
+// IndexedDB Key Storage Helper
 class KeyStore {
     constructor() {
         this.dbName = 'podcast-narrator-store';
@@ -47,7 +44,7 @@ class KeyStore {
     }
 }
 
-// Global state
+// Global Application State
 const store = new KeyStore();
 let openRouterKey = null;
 let currentStep = 1;
@@ -55,36 +52,79 @@ let currentStep = 1;
 let uploadedVideoFile = null;
 let uploadedReadmeContent = "";
 let uploadedVideoUrl = null;
-let extractedFrames = []; // [{ timestamp, dataUrl }]
+let extractedFrames = [];
 
-let transcriptData = []; // [{ timestamp, action, inputs, response }]
-let podcastScript = []; // [{ speaker, text }]
+let transcriptData = [];
+let podcastScript = [];
 let generatedAudioBlob = null;
-let ffmpegInstance = null;
 
-// Initialize app
+// --- API & LLM Helper Functions ---
+
+async function requestOpenRouterChat(messages, model = 'google/gemini-2.5-flash', jsonMode = true) {
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${openRouterKey}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            model: model,
+            messages: messages,
+            ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
+        })
+    });
+
+    if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`OpenRouter API request failed (${response.status}): ${errText}`);
+    }
+
+    const data = await response.json();
+    const content = data.choices[0]?.message?.content;
+    if (!content) {
+        throw new Error('OpenRouter API returned an empty completion response.');
+    }
+    return content;
+}
+
+function extractJsonFromLlmResponse(text) {
+    let raw = text.trim();
+    if (raw.startsWith('```json')) {
+        raw = raw.substring(7);
+        if (raw.endsWith('```')) raw = raw.substring(0, raw.length - 3);
+    } else if (raw.startsWith('```')) {
+        raw = raw.substring(3);
+        if (raw.endsWith('```')) raw = raw.substring(0, raw.length - 3);
+    }
+    return JSON.parse(raw.trim());
+}
+
+// --- Initialization ---
+
 window.addEventListener('DOMContentLoaded', async () => {
     await store.init();
     openRouterKey = await store.getKey('openrouter_key');
     updateApiBadge();
 
-    // Setup drag and drop listeners
-    setupDropzone('video-dropzone', 'video-input');
-    setupDropzone('readme-dropzone', 'readme-input');
-    setupDropzone('audio-dropzone', 'audio-input');
+    initializeDropzone('video-dropzone', 'video-input');
+    initializeDropzone('readme-dropzone', 'readme-input');
+    initializeDropzone('audio-dropzone', 'audio-input');
     
-    // Check if key exists and validate
     if (openRouterKey) {
-        validateKeyQuiet(openRouterKey);
+        validateKeySilently(openRouterKey);
     } else {
         openKeyModal();
     }
 });
 
-// Dropzone configuration helpers
-function setupDropzone(dropzoneId, inputId) {
+function initializeDropzone(dropzoneId, inputId) {
     const dropzone = document.getElementById(dropzoneId);
     const input = document.getElementById(inputId);
+
+    if (!dropzone || !input) {
+        console.warn(`Dropzone setup skipped: element #${dropzoneId} or #${inputId} not found in DOM.`);
+        return;
+    }
 
     dropzone.addEventListener('dragover', (e) => {
         e.preventDefault();
@@ -105,41 +145,50 @@ function setupDropzone(dropzoneId, inputId) {
     });
 }
 
-// Handle File Selection
+// --- Step 1: File Asset Handlers ---
+
 window.handleFileSelect = async (input, type) => {
     const file = input.files[0];
     if (!file) return;
 
     if (type === 'video') {
         uploadedVideoFile = file;
+        if (uploadedVideoUrl) {
+            URL.revokeObjectURL(uploadedVideoUrl);
+        }
+        uploadedVideoUrl = URL.createObjectURL(file);
         showFileItem('video-file-list', file.name, file.size, () => {
             uploadedVideoFile = null;
+            if (uploadedVideoUrl) {
+                URL.revokeObjectURL(uploadedVideoUrl);
+                uploadedVideoUrl = null;
+            }
             document.getElementById('video-file-list').innerHTML = '';
-            checkInputsAndToggleNextBtn();
+            updateStep1NavigationState();
         });
     } else if (type === 'readme') {
         const reader = new FileReader();
         reader.onload = (e) => {
             uploadedReadmeContent = e.target.result;
-            checkInputsAndToggleNextBtn();
+            updateStep1NavigationState();
         };
         reader.readAsText(file);
         
         showFileItem('readme-file-list', file.name, file.size, () => {
             uploadedReadmeContent = "";
             document.getElementById('readme-file-list').innerHTML = '';
-            checkInputsAndToggleNextBtn();
+            updateStep1NavigationState();
         });
     } else if (type === 'audio') {
         generatedAudioBlob = file;
         showFileItem('audio-file-list', file.name, file.size, () => {
             generatedAudioBlob = null;
             document.getElementById('audio-file-list').innerHTML = '';
-            checkInputsAndToggleNextBtn();
+            updateStep1NavigationState();
         });
     }
 
-    checkInputsAndToggleNextBtn();
+    updateStep1NavigationState();
 };
 
 function showFileItem(containerId, name, size, onRemove) {
@@ -160,7 +209,7 @@ function showFileItem(containerId, name, size, onRemove) {
     document.getElementById(`btn-remove-${containerId}`).addEventListener('click', onRemove);
 }
 
-function checkInputsAndToggleNextBtn() {
+function updateStep1NavigationState() {
     const nextBtn = document.getElementById('btn-to-step-2');
     if (uploadedVideoFile && uploadedReadmeContent && openRouterKey) {
         nextBtn.removeAttribute('disabled');
@@ -182,7 +231,8 @@ window.skipToMergeStep = () => {
     goToMergeStep();
 };
 
-// API Key Modal Management
+// --- API Key Modal Management ---
+
 window.openKeyModal = () => {
     document.getElementById('key-modal').classList.add('active');
     if (openRouterKey) {
@@ -216,7 +266,7 @@ window.saveAndVerifyKey = async () => {
             await store.setKey('openrouter_key', keyInput);
             updateApiBadge();
             closeKeyModal();
-            checkInputsAndToggleNextBtn();
+            updateStep1NavigationState();
         } else {
             errorMsg.textContent = 'Invalid OpenRouter Key. Check status and credentials.';
             errorMsg.style.display = 'block';
@@ -245,12 +295,12 @@ async function validateOpenRouterKey(key) {
     }
 }
 
-async function validateKeyQuiet(key) {
+async function validateKeySilently(key) {
     const isValid = await validateOpenRouterKey(key);
     if (!isValid) {
         openKeyModal();
         const errorMsg = document.getElementById('key-error-msg');
-        errorMsg.textContent = 'Stored API Key is invalid. Please update it.';
+        errorMsg.textContent = 'Stored API Key is invalid or expired. Please update it.';
         errorMsg.style.display = 'block';
     }
     updateApiBadge();
@@ -268,16 +318,13 @@ function updateApiBadge() {
     }
 }
 
-// Wizard navigation
+// --- Wizard Navigation ---
+
 window.navigateToStep = (stepNumber) => {
-    // Hide active step card
     document.getElementById(`step-card-${currentStep}`).classList.remove('active');
     document.getElementById(`tab-step-${currentStep}`).classList.remove('active');
-    
-    // Set active tab status
     document.getElementById(`tab-step-${currentStep}`).classList.add('completed');
 
-    // Show new step card
     currentStep = stepNumber;
     document.getElementById(`step-card-${currentStep}`).classList.add('active');
     document.getElementById(`tab-step-${currentStep}`).classList.add('active');
@@ -291,6 +338,7 @@ window.prevStep = () => {
 };
 
 // --- STAGE 2: Video Analysis Frame Extraction ---
+
 window.analyzeVideo = async (forceRegenerate = false) => {
     if (!uploadedVideoFile) return;
 
@@ -305,7 +353,6 @@ window.analyzeVideo = async (forceRegenerate = false) => {
 
     try {
         if (extractedFrames.length === 0 || forceRegenerate) {
-            // Extract frames locally using off-screen video
             extractedFrames = await extractVideoFrames(uploadedVideoFile, (progress) => {
                 progressBar.style.width = `${progress * 50}%`;
                 progressText.textContent = `Extracting video frames: ${Math.round(progress * 100)}%`;
@@ -315,10 +362,7 @@ window.analyzeVideo = async (forceRegenerate = false) => {
         progressText.textContent = 'Calling OpenRouter to analyze UI actions...';
         progressBar.style.width = '70%';
 
-        // Call Gemini Multimodal analysis
         const transcriptText = await callOpenRouterVideoAnalysis(extractedFrames, uploadedReadmeContent);
-        
-        // Parse and populate table
         transcriptData = JSON.parse(transcriptText);
         renderTranscriptTable();
 
@@ -327,7 +371,7 @@ window.analyzeVideo = async (forceRegenerate = false) => {
         setTimeout(() => loadingOverlay.classList.remove('active'), 500);
 
     } catch (e) {
-        console.error(e);
+        console.error("Video analysis error:", e);
         progressText.textContent = 'Error: ' + e.message;
         progressBar.style.width = '0%';
         alert('Video analysis failed: ' + e.message);
@@ -336,27 +380,23 @@ window.analyzeVideo = async (forceRegenerate = false) => {
     }
 };
 
-// Canvas Video Frame Extractor
 async function extractVideoFrames(file, onProgress) {
     return new Promise((resolve, reject) => {
         const video = document.createElement('video');
-        if (uploadedVideoUrl) {
-            URL.revokeObjectURL(uploadedVideoUrl);
+        if (!uploadedVideoUrl) {
+            uploadedVideoUrl = URL.createObjectURL(file);
         }
-        uploadedVideoUrl = URL.createObjectURL(file);
         video.src = uploadedVideoUrl;
         video.muted = true;
         video.playsInline = true;
 
         video.onloadedmetadata = async () => {
             const duration = video.duration;
-            // Frame step: select sample rate to get ~10-15 frames max
             const step = Math.max(2, Math.floor(duration / 12));
             const frames = [];
             const canvas = document.createElement('canvas');
             const ctx = canvas.getContext('2d');
 
-            // Downscale to 640px wide to save tokens and keep requests fast
             const scale = Math.min(1, 640 / video.videoWidth);
             canvas.width = video.videoWidth * scale;
             canvas.height = video.videoHeight * scale;
@@ -366,9 +406,8 @@ async function extractVideoFrames(file, onProgress) {
                 await new Promise((res) => video.onseeked = res);
                 
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.6); // compressed JPEG
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
                 
-                // Format timestamp as MM:SS
                 const minutes = Math.floor(time / 60);
                 const seconds = Math.floor(time % 60);
                 const timestampStr = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
@@ -380,13 +419,11 @@ async function extractVideoFrames(file, onProgress) {
             resolve(frames);
         };
 
-        video.onerror = (e) => reject(new Error('Failed to load video file.'));
+        video.onerror = () => reject(new Error('Failed to load video file for frame extraction.'));
     });
 }
 
-// Multimodal OpenRouter API Call
 async function callOpenRouterVideoAnalysis(frames, readme) {
-    // Interleave text timestamps and image data in the content array
     const contentArray = [
         { 
             type: 'text', 
@@ -407,7 +444,6 @@ Provide ONLY a raw valid JSON array. Do not include markdown code block formatti
         }
     ];
 
-    // Append each frame's timestamp label followed by its image URL
     frames.forEach((f, idx) => {
         contentArray.push({
             type: 'text',
@@ -421,37 +457,14 @@ Provide ONLY a raw valid JSON array. Do not include markdown code block formatti
         });
     });
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-            'Authorization': `Bearer ${openRouterKey}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
-            messages: [
-                {
-                    role: 'user',
-                    content: contentArray
-                }
-            ],
-            response_format: { type: 'json_object' }
-        })
-    });
-
-    if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`OpenRouter API failed with status ${response.status}: ${errText}`);
-    }
-
-    const data = await response.json();
-    let text = data.choices[0].message.content.trim();
+    const responseContent = await requestOpenRouterChat([
+        {
+            role: 'user',
+            content: contentArray
+        }
+    ]);
     
-    // Clean up potential markdown formatting if JSON mode was ignored
-    if (text.startsWith('```json')) text = text.substring(7, text.length - 3);
-    else if (text.startsWith('```')) text = text.substring(3, text.length - 3);
-    
-    return text.trim();
+    return responseContent.trim();
 }
 
 function renderTranscriptTable() {
@@ -475,6 +488,7 @@ window.updateTranscriptRow = (index, field, value) => {
 };
 
 // --- STAGE 3: Podcast Script Generation ---
+
 window.generatePodcastScript = async (forceRegenerate = false) => {
     navigateToStep(3);
     const loadingOverlay = document.getElementById('loading-step-3');
@@ -506,63 +520,40 @@ ${transcriptText}
 Create an engaging, witty, and natural conversation. They should talk about what they see happening in the video walkthrough (narrating the actions naturally), while explaining what the product does and why it's cool. Include natural banter, questions, and transitions.
 The conversation should have about 10-15 total dialogue lines.
 
-**CRITICAL INSTRUCTION**: Do NOT include any timestamps or explicit time references (such as "at 0:24", "at 1:12", "at the 2-minute mark", etc.) in the dialogue. Instead, describe the progression of events naturally using transitions (e.g. "now we see...", "next, they check...", "after clicking that...", "finally...").
+**CRITICAL INSTRUCTION 1**: Do NOT include any timestamps or explicit time references (such as "at 0:24", "at 1:12", "at the 2-minute mark", etc.) in the spoken dialogue text. Instead, describe the progression of events naturally using transitions (e.g. "now we see...", "next, they check...", "after clicking that...", "finally...").
+
+**CRITICAL INSTRUCTION 2**: For each dialogue turn, you must also provide the target video timestamp (format "MM:SS") when this part of the conversation should start, based on when that action occurs in the Video UI Action Logs.
 
 Provide the script as a raw JSON object containing an array of dialogue turns. Format:
 {
   "dialogue": [
-    { "speaker": "Mark", "text": "Wow Sarah, this project dashboard looks clean!" },
-    { "speaker": "Sarah", "text": "It does! I notice at the start that we are clicking on..." }
+    { "speaker": "Mark", "text": "Wow Sarah, this project dashboard looks clean!", "timestamp": "00:00" },
+    { "speaker": "Sarah", "text": "It does! I notice at the start that we are clicking on...", "timestamp": "00:00" },
+    { "speaker": "Mark", "text": "Right, that's the main login page.", "timestamp": "00:15" }
   ]
 }
 
 Provide ONLY the raw valid JSON. Do not include markdown code block formatting (like \`\`\`json) or conversational text outside the JSON.`;
 
-            const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${openRouterKey}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    model: 'google/gemini-2.5-flash',
-                    messages: [{ role: 'user', content: prompt }],
-                    response_format: { type: 'json_object' }
-                })
-            });
-
-            if (!response.ok) {
-                const errText = await response.text();
-                throw new Error(`OpenRouter Script generation failed: ${errText}`);
-            }
-
-            const data = await response.json();
-            let text = data.choices[0].message.content.trim();
-            
-            if (text.startsWith('```json')) text = text.substring(7, text.length - 3);
-            else if (text.startsWith('```')) text = text.substring(3, text.length - 3);
-
-            const parsed = JSON.parse(text.trim());
+            const responseContent = await requestOpenRouterChat([{ role: 'user', content: prompt }]);
+            const parsed = extractJsonFromLlmResponse(responseContent);
             podcastScript = parsed.dialogue;
+            calculateScriptTimestamps();
         }
 
         renderScriptLines();
-        
-        // Auto-run QA Validation
-        await runScriptQAAndDisplay();
-        
+        await auditPodcastScriptQuality();
         loadingOverlay.classList.remove('active');
 
     } catch (e) {
-        console.error(e);
+        console.error("Script generation error:", e);
         alert('Script generation failed: ' + e.message);
         loadingOverlay.classList.remove('active');
         navigateToStep(2);
     }
 };
 
-// QA Audit Call
-async function runScriptQAAndDisplay() {
+async function auditPodcastScriptQuality() {
     const loadingOverlay = document.getElementById('loading-step-3');
     const loadingText = loadingOverlay.querySelector('.progress-text') || loadingOverlay.querySelector('span:last-of-type');
     if (loadingText) loadingText.textContent = "Running AI QA Validation check...";
@@ -614,50 +605,25 @@ Provide your report as a raw JSON object only. Format:
 
 Provide ONLY the raw valid JSON. Do not include markdown code block formatting (like \`\`\`json) or conversational text outside the JSON.`;
 
-        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${openRouterKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: 'google/gemini-2.5-flash',
-                messages: [{ role: 'user', content: qaPrompt }],
-                response_format: { type: 'json_object' }
-            })
-        });
+        const responseContent = await requestOpenRouterChat([{ role: 'user', content: qaPrompt }]);
+        const audit = extractJsonFromLlmResponse(responseContent);
 
-        if (!response.ok) {
-            console.warn("QA Audit call failed, skipping display.");
-            return;
-        }
-
-        const data = await response.json();
-        let text = data.choices[0].message.content.trim();
-        if (text.startsWith('```json')) text = text.substring(7, text.length - 3);
-        else if (text.startsWith('```')) text = text.substring(3, text.length - 3);
-
-        const audit = JSON.parse(text.trim());
-
-        // Update scores in UI
         document.getElementById('qa-accuracy-score').textContent = `${audit.accuracyScore}/100`;
         document.getElementById('qa-readme-score').textContent = `${audit.readmeScore}/100`;
         document.getElementById('qa-banter-score').textContent = `${audit.banterScore}/100`;
 
-        // Update checklist
         updateChecklistItem('chk-video-accuracy', audit.checklist.discussesVideo, 'Discusses video actions sequentially');
         updateChecklistItem('chk-readme-alignment', audit.checklist.explainsReadme, 'Explains details from README');
         updateChecklistItem('chk-natural-banter', audit.checklist.naturalBanter, 'Natural engaging dialogue');
         updateChecklistItem('chk-no-timestamps', audit.checklist.noTimestamps, 'Free of explicit timestamp references');
 
-        // Update feedback
         document.getElementById('qa-feedback-text').textContent = audit.feedback;
-
-        // Show section
         document.getElementById('qa-report-section').style.display = 'block';
 
     } catch (e) {
-        console.error("Failed to run QA check", e);
+        console.error("QA Validation Audit encountered an issue:", e);
+        document.getElementById('qa-feedback-text').textContent = "QA Audit notice: Could not complete automated validation check (" + e.message + "). You can still proceed with your script.";
+        document.getElementById('qa-report-section').style.display = 'block';
     }
 }
 
@@ -670,7 +636,6 @@ function updateChecklistItem(id, success, text) {
     }
 }
 
-// Script auto-refinement
 window.refineScriptWithFeedback = async () => {
     const loadingOverlay = document.getElementById('loading-step-3');
     const loadingText = loadingOverlay.querySelector('.progress-text') || loadingOverlay.querySelector('span:last-of-type');
@@ -703,64 +668,42 @@ README.md Context:
 ${uploadedReadmeContent}
 """
 
-Rewrite the dialogue script between Mark and Sarah. Ensure:
+Rewrite the dialogue script between Mark and Sarah.
 - It addresses all points raised in the QA Audit Feedback.
 - It describes the video actions in order.
 - It explains key project details from the README.
 - It is highly engaging, witty, and conversational.
-- **CRITICAL**: Do NOT include any timestamps or explicit time references (like "at 0:24", "at 1:12", "at the 20-second mark", etc.) in the dialogue. Instead, describe the progression of events naturally.
+- **CRITICAL INSTRUCTION 1**: Do NOT include any timestamps or explicit time references (like "at 0:24", "at 1:12", "at the 20-second mark", etc.) in the spoken dialogue text. Instead, describe the progression of events naturally.
+- **CRITICAL INSTRUCTION 2**: For each dialogue turn, you must also provide the target video timestamp (format "MM:SS") when this part of the conversation should start, based on when that action occurs in the Video UI Action Logs.
 
 Provide the script as a raw JSON object containing an array of dialogue turns:
 {
   "dialogue": [
-    { "speaker": "Mark", "text": "..." },
-    { "speaker": "Sarah", "text": "..." }
+    { "speaker": "Mark", "text": "...", "timestamp": "00:00" },
+    { "speaker": "Sarah", "text": "...", "timestamp": "00:15" }
   ]
 }
 
 Provide ONLY the raw valid JSON. Do not include markdown code block formatting or extra text.`;
 
-        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${openRouterKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: 'google/gemini-2.5-flash',
-                messages: [{ role: 'user', content: refinePrompt }],
-                response_format: { type: 'json_object' }
-            })
-        });
-
-        if (!response.ok) {
-            const errText = await response.text();
-            throw new Error(`OpenRouter refinement failed: ${errText}`);
-        }
-
-        const data = await response.json();
-        let text = data.choices[0].message.content.trim();
-        if (text.startsWith('```json')) text = text.substring(7, text.length - 3);
-        else if (text.startsWith('```')) text = text.substring(3, text.length - 3);
-
-        const parsed = JSON.parse(text.trim());
+        const responseContent = await requestOpenRouterChat([{ role: 'user', content: refinePrompt }]);
+        const parsed = extractJsonFromLlmResponse(responseContent);
         podcastScript = parsed.dialogue;
+        calculateScriptTimestamps();
 
         renderScriptLines();
-        
-        // Re-run QA Validation to audit the refined script
-        await runScriptQAAndDisplay();
-        
+        await auditPodcastScriptQuality();
         loadingOverlay.classList.remove('active');
 
     } catch (e) {
-        console.error(e);
+        console.error("Script refinement error:", e);
         alert('Script refinement failed: ' + e.message);
         loadingOverlay.classList.remove('active');
     }
 };
 
 function renderScriptLines() {
+    calculateScriptTimestamps();
     const container = document.getElementById('script-lines-container');
     container.innerHTML = '';
 
@@ -776,6 +719,10 @@ function renderScriptLines() {
             <div class="line-content">
                 <div class="speaker-header">
                     <span class="speaker-name">${line.speaker}</span>
+                    <div style="display: flex; gap: 0.5rem; align-items: center; background: var(--color-bg); padding: 4px 10px; border-radius: 20px; border: 1px solid var(--color-border);">
+                        <span style="font-size: 0.8rem; font-weight: 600; color: var(--color-navy);">Start:</span>
+                        <input type="text" class="timestamp-input" style="width: 60px; border: none; background: transparent; font-family: monospace; font-size: 0.85rem; color: var(--color-ink); text-align: center; outline: none;" value="${formatTimestamp(line.timestamp)}" onchange="updateScriptTimestamp(${index}, this.value)">
+                    </div>
                     <div class="line-actions">
                         <button class="action-icon-btn" onclick="swapSpeaker(${index})">🔄 Swap Speaker</button>
                         <button class="action-icon-btn" style="color: #D32F2F;" onclick="deleteScriptLine(${index})">🗑️ Delete</button>
@@ -790,6 +737,10 @@ function renderScriptLines() {
 
 window.updateScriptLine = (index, value) => {
     podcastScript[index].text = value;
+};
+
+window.updateScriptTimestamp = (index, value) => {
+    podcastScript[index].timestamp = formatTimestamp(value);
 };
 
 window.swapSpeaker = (index) => {
@@ -808,10 +759,8 @@ window.goToVoiceSetup = () => {
     document.getElementById('btn-to-step-5').setAttribute('disabled', 'true');
 };
 
-
 // --- STAGE 4: Voice Config & TTS Generation ---
 
-// TTS Audio Helper (Pulls binary stream and wraps in WAV)
 async function requestTTS(text, voiceA, voiceB, activeSpeaker) {
     const defaultVoice = activeSpeaker === 'Mark' ? voiceA : voiceB;
     
@@ -854,7 +803,6 @@ async function requestTTS(text, voiceA, voiceB, activeSpeaker) {
     return new Uint8Array(arrayBuffer);
 }
 
-// Test individual voice configuration
 window.testVoice = async (hostId) => {
     const voiceA = document.getElementById('host-a-voice-select').value;
     const voiceB = document.getElementById('host-b-voice-select').value;
@@ -878,7 +826,7 @@ window.testVoice = async (hostId) => {
         const audio = new Audio(audioUrl);
         audio.play();
     } catch (e) {
-        console.error(e);
+        console.error("Voice test error:", e);
         alert('Voice test failed: ' + e.message);
     } finally {
         btn.textContent = originalText;
@@ -886,7 +834,67 @@ window.testVoice = async (hostId) => {
     }
 };
 
-// Synthesize fully concatenated WAV podcast
+function formatTimestamp(ts) {
+    if (ts === undefined || ts === null || ts === "") return "00:00";
+    if (typeof ts === 'number') {
+        const m = Math.floor(ts / 60);
+        const s = Math.floor(ts % 60);
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    const str = String(ts).trim();
+    if (str.includes(':')) {
+        const parts = str.split(':');
+        const m = parseInt(parts[0], 10) || 0;
+        const s = parseInt(parts[1], 10) || 0;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    const sec = parseFloat(str) || 0;
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function parseTimestamp(tsStr) {
+    if (!tsStr) return 0;
+    const parts = String(tsStr).trim().split(':');
+    if (parts.length === 1) return parseFloat(parts[0]) || 0;
+    const minutes = parseInt(parts[0], 10) || 0;
+    const seconds = parseFloat(parts[1]) || 0;
+    return (minutes * 60) + seconds;
+}
+
+function estimateSpeechDuration(text) {
+    if (!text) return 2.5;
+    const words = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+    return Math.max(2.5, Math.ceil((words / 2.5) * 10) / 10);
+}
+
+function calculateScriptTimestamps() {
+    if (!podcastScript || podcastScript.length === 0) return;
+
+    let currentTime = 0;
+    
+    podcastScript.forEach((line, idx) => {
+        if (idx === 0) {
+            currentTime = 0;
+            line.timestamp = formatTimestamp(0);
+        } else {
+            const prevLine = podcastScript[idx - 1];
+            const prevDuration = estimateSpeechDuration(prevLine.text);
+            const minNextTime = currentTime + prevDuration;
+            
+            let visualTime = 0;
+            if (transcriptData && transcriptData.length > 0) {
+                const trIdx = Math.min(idx, transcriptData.length - 1);
+                visualTime = parseTimestamp(transcriptData[trIdx].timestamp);
+            }
+            
+            currentTime = Math.max(minNextTime, visualTime);
+            line.timestamp = formatTimestamp(currentTime);
+        }
+    });
+}
+
 window.generatePodcastAudio = async () => {
     const voiceA = document.getElementById('host-a-voice-select').value;
     const voiceB = document.getElementById('host-b-voice-select').value;
@@ -900,24 +908,43 @@ window.generatePodcastAudio = async () => {
     
     try {
         const totalLines = podcastScript.length;
-        let combinedPcmLength = 0;
         const pcmChunks = [];
+        let accumulatedTime = 0;
 
         for (let i = 0; i < totalLines; i++) {
             const line = podcastScript[i];
             progressText.textContent = `Rendering line ${i + 1} of ${totalLines}: "${line.text.substring(0, 40)}..."`;
             progressBar.style.width = `${((i) / totalLines) * 100}%`;
 
-            // Call OpenRouter line by line
             const pcmBytes = await requestTTS(line.text, voiceA, voiceB, line.speaker);
+            
+            const duration = pcmBytes.length / 48000;
+            line.duration = duration;
+            
+            const targetTime = parseTimestamp(line.timestamp);
+            if (targetTime > accumulatedTime) {
+                const silenceDuration = targetTime - accumulatedTime;
+                const silenceBytesLength = Math.round(silenceDuration * 48000);
+                const alignedSilenceBytesLength = silenceBytesLength % 2 === 0 ? silenceBytesLength : silenceBytesLength + 1;
+                const silenceBuffer = new Uint8Array(alignedSilenceBytesLength);
+                
+                pcmChunks.push(silenceBuffer);
+                line.playTime = targetTime;
+                accumulatedTime = targetTime + duration;
+            } else {
+                line.playTime = accumulatedTime;
+                accumulatedTime += duration;
+            }
+            
             pcmChunks.push(pcmBytes);
-            combinedPcmLength += pcmBytes.length;
-
-            // Wait 1.2 seconds to prevent aggressive rate limits on OpenRouter
             await new Promise(res => setTimeout(res, 1200));
         }
 
-        // Concatenate PCM buffers
+        let combinedPcmLength = 0;
+        for (const chunk of pcmChunks) {
+            combinedPcmLength += chunk.length;
+        }
+
         const combinedPcm = new Uint8Array(combinedPcmLength);
         let offset = 0;
         for (const chunk of pcmChunks) {
@@ -925,10 +952,8 @@ window.generatePodcastAudio = async () => {
             offset += chunk.length;
         }
 
-        // Convert PCM into a standard playable WAV file
         generatedAudioBlob = pcmToWav(combinedPcm);
         
-        // Populate preview player
         const player = document.getElementById('podcast-audio-player');
         player.src = URL.createObjectURL(generatedAudioBlob);
         document.getElementById('podcast-audio-preview-section').style.display = 'block';
@@ -941,13 +966,12 @@ window.generatePodcastAudio = async () => {
         }, 800);
 
     } catch (e) {
-        console.error(e);
+        console.error("Audio generation error:", e);
         alert('Audio generation failed: ' + e.message);
         loadingOverlay.classList.remove('active');
     }
 };
 
-// PCM to WAV helper
 function pcmToWav(pcmBuffer, sampleRate = 24000, numChannels = 1, sampleWidth = 2) {
     const buffer = new ArrayBuffer(44 + pcmBuffer.length);
     const view = new DataView(buffer);
@@ -957,7 +981,7 @@ function pcmToWav(pcmBuffer, sampleRate = 24000, numChannels = 1, sampleWidth = 
     writeString(view, 8, 'WAVE');
     writeString(view, 12, 'fmt ');
     view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // raw PCM format
+    view.setUint16(20, 1, true);
     view.setUint16(22, numChannels, true);
     view.setUint32(24, sampleRate, true);
     view.setUint32(28, sampleRate * numChannels * sampleWidth, true);
@@ -978,14 +1002,14 @@ function writeString(view, offset, string) {
     }
 }
 
-
-// --- STAGE 5: WebAssembly FFmpeg Muxing ---
 // --- STAGE 5: Synchronized Player & MediaRecorder Walkthrough Capture ---
+
 let mediaRecorderInstance = null;
 let recordedChunks = [];
 let audioCtx = null;
 let audioSource = null;
 let audioDestination = null;
+let isSyncing = false;
 
 window.goToMergeStep = async () => {
     navigateToStep(5);
@@ -993,34 +1017,73 @@ window.goToMergeStep = async () => {
     const video = document.getElementById('sync-video-player');
     const audio = document.getElementById('sync-audio-player');
     
-    // Set up source URLs
+    isSyncing = false;
+    
     if (uploadedVideoUrl) {
         video.src = uploadedVideoUrl;
     }
     
-    const audioUrl = URL.createObjectURL(generatedAudioBlob);
-    audio.src = audioUrl;
+    if (generatedAudioBlob) {
+        const audioUrl = URL.createObjectURL(generatedAudioBlob);
+        audio.src = audioUrl;
+        document.getElementById('btn-download-audio-fallback').href = audioUrl;
+    }
     
-    // Set backup download link
-    document.getElementById('btn-download-audio-fallback').href = audioUrl;
+    video.onerror = () => {
+        console.error("Video element error:", video.error);
+        const code = video.error ? video.error.code : 'unknown';
+        const msg = video.error ? video.error.message : 'Failed to load video element';
+        alert(`Video player error (Code ${code}): ${msg}`);
+    };
+
+    audio.onerror = () => {
+        console.error("Audio element error:", audio.error);
+        const code = audio.error ? audio.error.code : 'unknown';
+        const msg = audio.error ? audio.error.message : 'Failed to load audio element';
+        alert(`Audio player error (Code ${code}): ${msg}`);
+    };
+
+    video.onplay = () => {
+        if (!isSyncing) {
+            isSyncing = true;
+            audio.play().catch(e => {
+                console.warn("Audio play rejected:", e);
+            }).finally(() => {
+                isSyncing = false;
+            });
+        }
+    };
     
-    // Synchronize play, pause, seek, and rate changes
-    video.onplay = () => audio.play();
-    video.onpause = () => audio.pause();
+    video.onpause = () => {
+        if (!isSyncing) {
+            isSyncing = true;
+            audio.pause();
+            isSyncing = false;
+        }
+    };
+    
     video.onseeking = () => {
-        audio.currentTime = video.currentTime;
+        if (!isSyncing) {
+            isSyncing = true;
+            audio.currentTime = video.currentTime;
+            isSyncing = false;
+        }
     };
+    
     video.onseeked = () => {
-        audio.currentTime = video.currentTime;
+        if (!isSyncing) {
+            isSyncing = true;
+            audio.currentTime = video.currentTime;
+            isSyncing = false;
+        }
     };
+    
     video.onratechange = () => {
         audio.playbackRate = video.playbackRate;
     };
 
-    // Make sure we have controls
     video.controls = true;
     
-    // Reset display
     document.getElementById('recorded-output-container').style.display = 'none';
     document.getElementById('btn-record-walkthrough').style.display = 'inline-block';
     document.getElementById('btn-stop-recording').style.display = 'none';
@@ -1031,7 +1094,6 @@ window.startWalkthroughRecording = async () => {
     const video = document.getElementById('sync-video-player');
     const audio = document.getElementById('sync-audio-player');
     
-    // Reset timeline
     video.currentTime = 0;
     audio.currentTime = 0;
     
@@ -1045,24 +1107,21 @@ window.startWalkthroughRecording = async () => {
             throw new Error("Your browser does not support capturing media streams from video elements.");
         }
         
-        // Initialize Web Audio mixing for the speech track
         if (!audioCtx) {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
             audioSource = audioCtx.createMediaElementSource(audio);
             audioDestination = audioCtx.createMediaStreamDestination();
             audioSource.connect(audioDestination);
-            audioSource.connect(audioCtx.destination); // feed sound to speakers so user can hear it
+            audioSource.connect(audioCtx.destination);
         }
         
         const audioStream = audioDestination.stream;
         
-        // Merge video frames and speech track
         const mixedStream = new MediaStream([
             ...videoStream.getVideoTracks(),
             ...audioStream.getAudioTracks()
         ]);
         
-        // Choose best supported format
         let mimeType = 'video/webm;codecs=vp9,opus';
         if (!MediaRecorder.isTypeSupported(mimeType)) {
             mimeType = 'video/webm;codecs=vp8,opus';
@@ -1077,6 +1136,11 @@ window.startWalkthroughRecording = async () => {
         recordedChunks = [];
         mediaRecorderInstance = new MediaRecorder(mixedStream, { mimeType });
         
+        mediaRecorderInstance.onerror = (e) => {
+            console.error("MediaRecorder Error:", e);
+            alert("Walkthrough recorder error: " + (e.error ? e.error.message : "MediaRecorder failed"));
+        };
+
         mediaRecorderInstance.ondataavailable = (e) => {
             if (e.data && e.data.size > 0) {
                 recordedChunks.push(e.data);
@@ -1098,16 +1162,13 @@ window.startWalkthroughRecording = async () => {
             document.getElementById('recorded-output-container').style.display = 'block';
         };
         
-        // Start recording and synchronized playback
         mediaRecorderInstance.start();
         await video.play();
         
-        // Show status
         document.getElementById('btn-record-walkthrough').style.display = 'none';
         document.getElementById('btn-stop-recording').style.display = 'inline-block';
         document.getElementById('recording-status-text').style.display = 'inline-block';
         
-        // Auto-stop when video reaches the end
         video.onended = () => {
             window.stopWalkthroughRecording();
         };
@@ -1130,7 +1191,6 @@ window.stopWalkthroughRecording = () => {
     audio.pause();
     video.onended = null;
     
-    // Toggle UI elements
     document.getElementById('btn-record-walkthrough').style.display = 'inline-block';
     document.getElementById('btn-stop-recording').style.display = 'none';
     document.getElementById('recording-status-text').style.display = 'none';
@@ -1148,7 +1208,6 @@ window.restartWorkflow = () => {
         uploadedVideoUrl = null;
     }
 
-    // Reset synchronized player and audio
     const video = document.getElementById('sync-video-player');
     const audio = document.getElementById('sync-audio-player');
     if (video) {
@@ -1167,7 +1226,6 @@ window.restartWorkflow = () => {
     mediaRecorderInstance = null;
     recordedChunks = [];
     
-    // Clear list items
     document.getElementById('video-file-list').innerHTML = '';
     document.getElementById('readme-file-list').innerHTML = '';
     document.getElementById('podcast-audio-preview-section').style.display = 'none';
@@ -1177,7 +1235,6 @@ window.restartWorkflow = () => {
     document.getElementById('recorded-output-container').style.display = 'none';
     document.getElementById('ffmpeg-fallback-panel').style.display = 'none';
 
-    // Disable all steps except 1
     for (let i = 2; i <= 5; i++) {
         const tab = document.getElementById(`tab-step-${i}`);
         tab.setAttribute('disabled', 'true');
@@ -1185,5 +1242,5 @@ window.restartWorkflow = () => {
     }
     
     navigateToStep(1);
-    checkInputsAndToggleNextBtn();
+    updateStep1NavigationState();
 };
