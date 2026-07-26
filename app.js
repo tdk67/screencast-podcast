@@ -218,10 +218,90 @@ function updateStep1NavigationState() {
     }
 
     const skipBtn = document.getElementById('btn-skip-to-merge');
-    if (uploadedVideoFile && generatedAudioBlob) {
-        skipBtn.style.display = 'inline-block';
-    } else {
-        skipBtn.style.display = 'none';
+    if (skipBtn) {
+        if (uploadedVideoFile) {
+            skipBtn.style.display = 'inline-block';
+        } else {
+            skipBtn.style.display = 'none';
+        }
+    }
+
+    updateSidebarState();
+}
+
+function updateSidebarState() {
+    // 1. Sync Left Sidebar Active Assets
+    const videoNameEl = document.getElementById('sidebar-video-name');
+    if (videoNameEl) {
+        videoNameEl.textContent = uploadedVideoFile ? uploadedVideoFile.name : 'No video uploaded';
+    }
+
+    const readmeNameEl = document.getElementById('sidebar-readme-name');
+    if (readmeNameEl) {
+        readmeNameEl.textContent = uploadedReadmeContent ? 'project-readme.md' : 'No README uploaded';
+    }
+
+    // 2. Sync Pipeline Progress Checklist
+    for (let i = 1; i <= 5; i++) {
+        const item = document.getElementById(`pipe-step-${i}`);
+        if (item) {
+            const checkSpan = item.querySelector('.pipe-check');
+            item.classList.remove('active', 'completed');
+            if (i < currentStep) {
+                item.classList.add('completed');
+                if (checkSpan) checkSpan.textContent = '☑';
+            } else if (i === currentStep) {
+                item.classList.add('active');
+                if (checkSpan) checkSpan.textContent = '☑';
+            } else {
+                if (checkSpan) checkSpan.textContent = '☐';
+            }
+        }
+    }
+
+    // 3. Sync Right Sidebar API Key Status
+    const keyStatusEl = document.getElementById('sidebar-key-status');
+    if (keyStatusEl) {
+        if (openRouterKey) {
+            keyStatusEl.innerHTML = '<span class="dot-green">●</span> Active status';
+        } else {
+            keyStatusEl.innerHTML = '<span style="color: #D32F2F;">●</span> Key Required';
+        }
+    }
+
+    // 4. Sync AI Agent Tasks
+    const agentTranscript = document.getElementById('agent-transcript-status');
+    if (agentTranscript) {
+        if (transcriptData && transcriptData.length > 0) {
+            agentTranscript.className = 'agent-status-item done';
+            agentTranscript.innerHTML = '☑ Transcript Generation: Complete';
+        } else {
+            agentTranscript.className = 'agent-status-item';
+            agentTranscript.innerHTML = '☐ Transcript Generation: Pending';
+        }
+    }
+
+    const agentScript = document.getElementById('agent-script-status');
+    if (agentScript) {
+        if (podcastScript && podcastScript.length > 0) {
+            agentScript.className = 'agent-status-item done';
+            agentScript.innerHTML = '☑ Script Generation: Complete';
+        } else {
+            agentScript.className = 'agent-status-item';
+            agentScript.innerHTML = '☐ Script Generation: Pending';
+        }
+    }
+
+    const agentQa = document.getElementById('agent-qa-status');
+    if (agentQa) {
+        const qaSection = document.getElementById('qa-report-section');
+        if (qaSection && qaSection.style.display !== 'none') {
+            agentQa.className = 'agent-status-item done';
+            agentQa.innerHTML = '☑ QA Audit: Complete';
+        } else {
+            agentQa.className = 'agent-status-item';
+            agentQa.innerHTML = '☐ QA Audit: Pending';
+        }
     }
 }
 
@@ -329,6 +409,8 @@ window.navigateToStep = (stepNumber) => {
     document.getElementById(`step-card-${currentStep}`).classList.add('active');
     document.getElementById(`tab-step-${currentStep}`).classList.add('active');
     document.getElementById(`tab-step-${currentStep}`).removeAttribute('disabled');
+
+    updateSidebarState();
 };
 
 window.prevStep = () => {
@@ -481,6 +563,8 @@ function renderTranscriptTable() {
         `;
         tbody.appendChild(tr);
     });
+
+    updateSidebarState();
 }
 
 window.updateTranscriptRow = (index, field, value) => {
@@ -492,10 +576,11 @@ window.updateTranscriptRow = (index, field, value) => {
 window.generatePodcastScript = async (forceRegenerate = false) => {
     navigateToStep(3);
     const loadingOverlay = document.getElementById('loading-step-3');
-    const loadingText = loadingOverlay.querySelector('.progress-text') || loadingOverlay.querySelector('span:last-of-type');
-    
-    loadingOverlay.classList.add('active');
-    if (loadingText) loadingText.textContent = "Drafting podcast script...";
+    if (loadingOverlay) {
+        loadingOverlay.classList.add('active');
+        const loadingText = loadingOverlay.querySelector('.progress-text') || loadingOverlay.querySelector('span:last-of-type');
+        if (loadingText) loadingText.textContent = "Drafting podcast script...";
+    }
 
     try {
         if (podcastScript.length === 0 || forceRegenerate) {
@@ -543,20 +628,22 @@ Provide ONLY the raw valid JSON. Do not include markdown code block formatting (
 
         renderScriptLines();
         await auditPodcastScriptQuality();
-        loadingOverlay.classList.remove('active');
+        if (loadingOverlay) loadingOverlay.classList.remove('active');
 
     } catch (e) {
         console.error("Script generation error:", e);
         alert('Script generation failed: ' + e.message);
-        loadingOverlay.classList.remove('active');
+        if (loadingOverlay) loadingOverlay.classList.remove('active');
         navigateToStep(2);
     }
 };
 
 async function auditPodcastScriptQuality() {
     const loadingOverlay = document.getElementById('loading-step-3');
-    const loadingText = loadingOverlay.querySelector('.progress-text') || loadingOverlay.querySelector('span:last-of-type');
-    if (loadingText) loadingText.textContent = "Running AI QA Validation check...";
+    if (loadingOverlay) {
+        const loadingText = loadingOverlay.querySelector('.progress-text') || loadingOverlay.querySelector('span:last-of-type');
+        if (loadingText) loadingText.textContent = "Running AI QA Validation check...";
+    }
 
     try {
         const qaPrompt = `You are a strict QA auditor for an AI-generated video walkthrough podcast. Your task is to evaluate this podcast script against the video actions transcript and project README.md.
@@ -612,6 +699,17 @@ Provide ONLY the raw valid JSON. Do not include markdown code block formatting (
         document.getElementById('qa-readme-score').textContent = `${audit.readmeScore}/100`;
         document.getElementById('qa-banter-score').textContent = `${audit.banterScore}/100`;
 
+        // Sync Right Sidebar QA Overview Scores
+        const sideAccuracy = document.getElementById('sidebar-qa-accuracy');
+        const sideReadme = document.getElementById('sidebar-qa-readme');
+        const sideBanter = document.getElementById('sidebar-qa-banter');
+        const sideMsg = document.getElementById('sidebar-qa-msg');
+
+        if (sideAccuracy) sideAccuracy.textContent = `${audit.accuracyScore}/100`;
+        if (sideReadme) sideReadme.textContent = `${audit.readmeScore}/100`;
+        if (sideBanter) sideBanter.textContent = `${audit.banterScore}/100`;
+        if (sideMsg) sideMsg.textContent = audit.feedback;
+
         updateChecklistItem('chk-video-accuracy', audit.checklist.discussesVideo, 'Discusses video actions sequentially');
         updateChecklistItem('chk-readme-alignment', audit.checklist.explainsReadme, 'Explains details from README');
         updateChecklistItem('chk-natural-banter', audit.checklist.naturalBanter, 'Natural engaging dialogue');
@@ -620,10 +718,13 @@ Provide ONLY the raw valid JSON. Do not include markdown code block formatting (
         document.getElementById('qa-feedback-text').textContent = audit.feedback;
         document.getElementById('qa-report-section').style.display = 'block';
 
+        updateSidebarState();
+
     } catch (e) {
         console.error("QA Validation Audit encountered an issue:", e);
         document.getElementById('qa-feedback-text').textContent = "QA Audit notice: Could not complete automated validation check (" + e.message + "). You can still proceed with your script.";
         document.getElementById('qa-report-section').style.display = 'block';
+        updateSidebarState();
     }
 }
 
@@ -719,9 +820,9 @@ function renderScriptLines() {
             <div class="line-content">
                 <div class="speaker-header">
                     <span class="speaker-name">${line.speaker}</span>
-                    <div style="display: flex; gap: 0.5rem; align-items: center; background: var(--color-bg); padding: 4px 10px; border-radius: 20px; border: 1px solid var(--color-border);">
+                    <div style="display: inline-flex; gap: 0.25rem; align-items: center; background: var(--color-bg); padding: 4px 8px; border-radius: 20px; border: 1px solid var(--color-border); white-space: nowrap;">
                         <span style="font-size: 0.8rem; font-weight: 600; color: var(--color-navy);">Start:</span>
-                        <input type="text" class="timestamp-input" style="width: 60px; border: none; background: transparent; font-family: monospace; font-size: 0.85rem; color: var(--color-ink); text-align: center; outline: none;" value="${formatTimestamp(line.timestamp)}" onchange="updateScriptTimestamp(${index}, this.value)">
+                        <input type="text" class="timestamp-input" style="width: 54px; min-width: 54px; border: none; background: transparent; font-family: monospace; font-size: 0.85rem; color: var(--color-ink); text-align: center; outline: none; padding: 0;" value="${formatTimestamp(line.timestamp)}" onchange="updateScriptTimestamp(${index}, this.value)">
                     </div>
                     <div class="line-actions">
                         <button class="action-icon-btn" onclick="swapSpeaker(${index})">🔄 Swap Speaker</button>
@@ -903,8 +1004,8 @@ window.generatePodcastAudio = async () => {
     const progressBar = document.getElementById('progress-bar-step-4');
     const progressText = document.getElementById('progress-text-step-4');
 
-    loadingOverlay.classList.add('active');
-    progressBar.style.width = '0%';
+    if (loadingOverlay) loadingOverlay.classList.add('active');
+    if (progressBar) progressBar.style.width = '0%';
     
     try {
         const totalLines = podcastScript.length;
@@ -913,8 +1014,8 @@ window.generatePodcastAudio = async () => {
 
         for (let i = 0; i < totalLines; i++) {
             const line = podcastScript[i];
-            progressText.textContent = `Rendering line ${i + 1} of ${totalLines}: "${line.text.substring(0, 40)}..."`;
-            progressBar.style.width = `${((i) / totalLines) * 100}%`;
+            if (progressText) progressText.textContent = `Rendering line ${i + 1} of ${totalLines}: "${line.text.substring(0, 40)}..."`;
+            if (progressBar) progressBar.style.width = `${((i) / totalLines) * 100}%`;
 
             const pcmBytes = await requestTTS(line.text, voiceA, voiceB, line.speaker);
             
@@ -958,17 +1059,18 @@ window.generatePodcastAudio = async () => {
         player.src = URL.createObjectURL(generatedAudioBlob);
         document.getElementById('podcast-audio-preview-section').style.display = 'block';
 
-        progressBar.style.width = '100%';
-        progressText.textContent = 'Audio rendering complete!';
+        if (progressBar) progressBar.style.width = '100%';
+        if (progressText) progressText.textContent = 'Audio rendering complete!';
         setTimeout(() => {
-            loadingOverlay.classList.remove('active');
-            document.getElementById('btn-to-step-5').removeAttribute('disabled');
+            if (loadingOverlay) loadingOverlay.classList.remove('active');
+            const btn5 = document.getElementById('btn-to-step-5');
+            if (btn5) btn5.removeAttribute('disabled');
         }, 800);
 
     } catch (e) {
         console.error("Audio generation error:", e);
         alert('Audio generation failed: ' + e.message);
-        loadingOverlay.classList.remove('active');
+        if (loadingOverlay) loadingOverlay.classList.remove('active');
     }
 };
 
