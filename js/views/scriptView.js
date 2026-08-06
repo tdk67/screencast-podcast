@@ -1,12 +1,15 @@
 import { stateStore } from '../models/stateStore.js';
-import { formatTimestamp, calculateScriptTimestamps } from '../models/audioService.js';
+import {
+    formatTimestamp,
+    calculateScriptTimestamps
+} from '../models/audioService.js';
 
 export function renderScriptLines() {
     const container = document.getElementById('script-lines-container');
     if (!container) return;
 
-    const { podcastScript, transcriptData } = stateStore.getState();
-    calculateScriptTimestamps(podcastScript, transcriptData);
+    const { podcastScript } = stateStore.getState();
+    calculateScriptTimestamps(podcastScript);
 
     container.innerHTML = '';
 
@@ -90,10 +93,11 @@ export function renderQaReport(audit) {
     if (readmeEl) readmeEl.textContent = `${audit.readmeScore}/100`;
     if (banterEl) banterEl.textContent = `${audit.banterScore}/100`;
 
-    updateChecklistItem('chk-video-accuracy', audit.checklist.discussesVideo, 'Discusses video actions sequentially');
-    updateChecklistItem('chk-readme-alignment', audit.checklist.explainsReadme, 'Explains details from README');
-    updateChecklistItem('chk-natural-banter', audit.checklist.naturalBanter, 'Natural engaging dialogue');
-    updateChecklistItem('chk-no-timestamps', audit.checklist.noTimestamps, 'Free of explicit timestamp references');
+    updateChecklistItem('chk-video-accuracy',  audit.checklist.discussesVideo, 'Discusses video actions sequentially');
+    updateChecklistItem('chk-readme-alignment', audit.checklist.explainsReadme,  'Explains details from README');
+    updateChecklistItem('chk-natural-banter',   audit.checklist.naturalBanter,   'Natural engaging dialogue');
+    updateChecklistItem('chk-no-timestamps',    audit.checklist.noTimestamps,    'Free of explicit timestamp references');
+    updateChecklistItem('chk-good-pacing',      audit.checklist.goodPacing,      'Good pacing across entire video duration');
 
     if (feedbackEl) feedbackEl.textContent = audit.feedback;
     if (section) section.style.display = 'block';

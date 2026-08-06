@@ -256,17 +256,9 @@ export async function withJsonRetry(fn, maxRetries = MAX_RETRIES) {
 export async function validateOpenRouterKey(key) {
     if (!key) return false;
     try {
-        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${key}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: 'google/gemini-2.5-flash',
-                messages: [{ role: 'user', content: 'Ping' }],
-                max_tokens: 5
-            })
+        const response = await fetch('https://openrouter.ai/api/v1/auth/key', {
+            method: 'GET',
+            headers: { 'Authorization': `Bearer ${key}` }
         });
         return response.status === 200;
     } catch (e) {
@@ -277,7 +269,11 @@ export async function validateOpenRouterKey(key) {
 
 // ─── Video analysis ───────────────────────────────────────────────────────────
 
-export async function callOpenRouterVideoAnalysis(frames, readme) {
+export async function callOpenRouterVideoAnalysis(frames, readme, frameMeta = [], videoDurationFormatted = '00:00') {
+    const frameTimestampsText = frameMeta.length > 0
+        ? frameMeta.map((m, i) => `Frame ${i + 1}: ${m.timestamp}`).join(', ')
+        : 'Sequentially extracted across video';
+
     const prompt = `You are a high-precision computer vision AI assistant analyzing a silent screencast video walkthrough of a software project.
 
 Context from README.md:
@@ -285,13 +281,21 @@ Context from README.md:
 ${readme}
 """
 
-Attached are representative image frames extracted sequentially from the video.
-Analyze these frames chronologically and build a structured, second-by-second table log of visual UI actions, user inputs, and system responses.
+VIDEO METADATA:
+Total Video Duration: ${videoDurationFormatted}
+Frame Timestamps: ${frameTimestampsText}
+
+Attached are representative image frames extracted sequentially across the ENTIRE video duration.
+Analyze these frames chronologically and build a structured table log of visual UI actions, user inputs, and system responses.
+
+CRITICAL INSTRUCTION ON TIMESTAMPS:
+Each entry in your JSON array MUST use the accurate video timestamp corresponding to when that frame/action occurs in the video (spanning from 00:00 up to ${videoDurationFormatted}).
+Do NOT compress or invent early timestamps (like stopping at 00:48) if the video duration is ${videoDurationFormatted}. Use the actual frame timestamps provided above.
 
 Output ONLY a raw JSON array of objects with the exact schema:
 [
   {
-    "timestamp": "00:00",
+    "timestamp": "MM:SS",
     "action": "Description of visual screen state or user action observed in frame",
     "inputs": "Observed typed text, clicked buttons, or 'none'",
     "response": "Observed system output, modal popup, or visual response"

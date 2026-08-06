@@ -292,6 +292,7 @@
                         <li id="chk-readme-alignment">⏳ Checking README details...</li>
                         <li id="chk-natural-banter">⏳ Checking banter...</li>
                         <li id="chk-no-timestamps">⏳ Verifying dialogue timestamp freedom...</li>
+                        <li id="chk-good-pacing">⏳ Verifying pacing spans entire video...</li>
                     </ul>
 
                     <div style="background: rgba(255,255,255,0.8); padding: 0.85rem; border-radius: 10px; border: 1px solid var(--color-border);">
@@ -536,20 +537,6 @@
         <p>&copy; 2026 ScreenCast Podcast Generator. Hand-crafted with ☕ and Bricolage Grotesque.</p>
     </footer>
 
-    <!-- WebAssembly FFmpeg script loading -->
-    <script type="text/javascript">
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(registrations => {
-                if (registrations.length > 0) {
-                    for (let registration of registrations) {
-                        registration.unregister();
-                        console.log("Automatically unregistered active Service Worker:", registration);
-                    }
-                    window.location.reload(true);
-                }
-            });
-        }
-    </script>
     <script src="js/app.js?v=50" type="module"></script>
 </body>
 </html>

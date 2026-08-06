@@ -25,6 +25,7 @@
  * @property {boolean} checklist.explainsReadme
  * @property {boolean} checklist.naturalBanter
  * @property {boolean} checklist.noTimestamps
+ * @property {boolean} checklist.goodPacing
  * @property {string} feedback
  */
 
@@ -39,6 +40,8 @@
  * @property {TranscriptRow[]} transcriptData
  * @property {DialogueTurn[]} podcastScript
  * @property {string[]} extractedFrames
+ * @property {number} videoDuration
+ * @property {string} videoDurationFormatted
  * @property {QaReport|null} qaReport
  * @property {boolean} isRecording
  */
@@ -56,6 +59,8 @@ class StateStore {
             transcriptData: [],
             podcastScript: [],
             extractedFrames: [],
+            videoDuration: 0,
+            videoDurationFormatted: "00:00",
             qaReport: null,
             isRecording: false
         };
@@ -112,6 +117,8 @@ class StateStore {
             transcriptData: [],
             podcastScript: [],
             extractedFrames: [],
+            videoDuration: 0,
+            videoDurationFormatted: "00:00",
             qaReport: null,
             isRecording: false
         });
