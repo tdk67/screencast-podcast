@@ -9,6 +9,7 @@ import {
 } from '../models/apiService.js';
 import { extractVideoFrames, startWalkthroughRecording, stopWalkthroughRecording } from '../models/videoService.js';
 import {
+    formatTimestamp,
     calculateScriptTimestamps,
     requestTTS,
     pcmToWav,
